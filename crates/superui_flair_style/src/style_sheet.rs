@@ -1,5 +1,6 @@
 use crate::{StyleBlock, StyleFontFace, VarTokens, builder::StyleSheetBuilder};
 
+use selectors::parser::Component;
 use std::borrow::Borrow;
 
 use crate::animations::*;
@@ -52,6 +53,68 @@ impl VarResolver for &dyn VarResolver {
     }
 }
 
+/// Which rules an element can match at all, filed under the id or a class that the
+/// rightmost compound of each selector requires.
+#[derive(Debug, Clone)]
+pub(crate) struct RuleIndex {
+    by_id: FxHashMap<String, Vec<u32>>,
+    by_class: FxHashMap<String, Vec<u32>>,
+    /// Rules whose rightmost compound names neither, so any element may match them.
+    rest: Vec<u32>,
+}
+
+impl RuleIndex {
+    const fn empty() -> Self {
+        Self {
+            by_id: FxHashMap::with_hasher(FxBuildHasher),
+            by_class: FxHashMap::with_hasher(FxBuildHasher),
+            rest: Vec::new(),
+        }
+    }
+
+    pub(crate) fn new<'a>(selectors: impl Iterator<Item = &'a CssSelector>) -> Self {
+        let mut index = Self::empty();
+        for (position, selector) in (0..).zip(selectors) {
+            let mut id = None;
+            let mut class = None;
+            // `iter` stops at the first combinator: the rightmost compound only.
+            for component in selector.selector.iter() {
+                match component {
+                    Component::ID(name) => id = Some(name.as_str()),
+                    Component::Class(name) => class = Some(name.as_str()),
+                    _ => {}
+                }
+            }
+            let rules = match (id, class) {
+                (Some(id), _) => index.by_id.entry(id.to_owned()).or_default(),
+                (None, Some(class)) => index.by_class.entry(class.to_owned()).or_default(),
+                (None, None) => &mut index.rest,
+            };
+            rules.push(position);
+        }
+        index
+    }
+
+    /// Positions of the rules worth matching against `element`, in ascending order.
+    fn candidates(&self, element: &StyleData) -> Vec<u32> {
+        let mut rules = self.rest.clone();
+        if let Some(id) = element.get_id()
+            && let Some(filed) = self.by_id.get(id)
+        {
+            rules.extend_from_slice(filed);
+        }
+        for class in &element.classes {
+            if let Some(filed) = self.by_class.get::<str>(class) {
+                rules.extend_from_slice(filed);
+            }
+        }
+        // Rule order carries precedence; an element may list a class twice.
+        rules.sort_unstable();
+        rules.dedup();
+        rules
+    }
+}
+
 /// Represents a collection of styles that can be applied to elements,
 /// storing rules for various style properties.
 #[derive(Debug, Clone, TypePath, Asset)]
@@ -64,6 +127,8 @@ pub struct StyleSheet {
     pub(super) block_handles: Vec<Handle<StyleBlock>>,
     pub(super) animation_keyframes: FxHashMap<Arc<str>, AnimationKeyframes>,
     pub(super) css_selectors_to_blocks: Vec<(CssSelector, AssetId<StyleBlock>)>,
+    /// Built from `css_selectors_to_blocks`, which does not change afterwards.
+    pub(super) rule_index: RuleIndex,
 }
 
 impl StyleSheet {
@@ -80,6 +145,7 @@ impl StyleSheet {
             block_handles: Vec::new(),
             animation_keyframes: FxHashMap::with_hasher(FxBuildHasher),
             css_selectors_to_blocks: Vec::new(),
+            rule_index: RuleIndex::empty(),
         }
     }
 
@@ -93,9 +159,11 @@ impl StyleSheet {
         element: &E,
         media_provider: &M,
     ) -> Vec<AssetId<StyleBlock>> {
-        self.css_selectors_to_blocks
-            .iter()
-            .filter_map(|(s, id)| {
+        self.rule_index
+            .candidates(element.borrow())
+            .into_iter()
+            .filter_map(|position| {
+                let (s, id) = &self.css_selectors_to_blocks[position as usize];
                 (s.matches_selector(element) && s.matches_media_selector(media_provider))
                     .then_some(*id)
             })
@@ -259,6 +327,24 @@ mod tests {
                 .expect("Id not found")
                 .0
         })
+    }
+
+    #[test]
+    fn only_rules_that_can_match_are_candidates() {
+        let selectors = [
+            css_selector!(".card"),
+            css_selector!(".panel .title"),
+            css_selector!("*"),
+            css_selector!(".card:hover"),
+            css_selector!(".panel Text"),
+            css_selector!(".other"),
+        ];
+        let index = super::RuleIndex::new(selectors.iter());
+
+        assert_eq!(
+            index.candidates(std::borrow::Borrow::borrow(element!(Text.card))),
+            vec![0, 2, 3, 4]
+        );
     }
 
     #[test]

@@ -762,12 +762,17 @@ impl StyleSheetBuilder {
             .chain(self.embedded_block_handles)
             .collect();
 
+        let rule_index = crate::style_sheet::RuleIndex::new(
+            css_selectors_to_blocks.iter().map(|(selector, _)| selector),
+        );
+
         Ok(StyleSheet {
             font_faces,
             resolved_font_faces,
             block_handles,
             animation_keyframes,
             css_selectors_to_blocks,
+            rule_index,
         })
     }
 }
