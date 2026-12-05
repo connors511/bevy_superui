@@ -762,12 +762,21 @@ impl StyleSheetBuilder {
             .chain(self.embedded_block_handles)
             .collect();
 
+        // >>> SUPERUI-FORK-PATCH: flair-style-rule-index  (docs/fork-patches.md#flair-style-rule-index)
+        let rule_index = crate::style_sheet::RuleIndex::new(
+            css_selectors_to_blocks.iter().map(|(selector, _)| selector),
+        );
+        // <<< SUPERUI-FORK-PATCH: flair-style-rule-index
+
         Ok(StyleSheet {
             font_faces,
             resolved_font_faces,
             block_handles,
             animation_keyframes,
             css_selectors_to_blocks,
+            // >>> SUPERUI-FORK-PATCH: flair-style-rule-index  (docs/fork-patches.md#flair-style-rule-index)
+            rule_index,
+            // <<< SUPERUI-FORK-PATCH: flair-style-rule-index
         })
     }
 }
