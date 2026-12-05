@@ -1,6 +1,8 @@
 use crate::{StyleBlock, StyleFontFace, VarTokens, builder::StyleSheetBuilder};
 
+// >>> SUPERUI-FORK-PATCH: flair-style-rule-index  (docs/fork-patches.md#flair-style-rule-index)
 use selectors::parser::Component;
+// <<< SUPERUI-FORK-PATCH: flair-style-rule-index
 use std::borrow::Borrow;
 
 use crate::animations::*;
@@ -53,6 +55,7 @@ impl VarResolver for &dyn VarResolver {
     }
 }
 
+// >>> SUPERUI-FORK-PATCH: flair-style-rule-index  (docs/fork-patches.md#flair-style-rule-index)
 /// Which rules an element can match at all, filed under the id or a class that the
 /// rightmost compound of each selector requires.
 #[derive(Debug, Clone)]
@@ -114,6 +117,7 @@ impl RuleIndex {
         rules
     }
 }
+// <<< SUPERUI-FORK-PATCH: flair-style-rule-index
 
 /// Represents a collection of styles that can be applied to elements,
 /// storing rules for various style properties.
@@ -127,8 +131,10 @@ pub struct StyleSheet {
     pub(super) block_handles: Vec<Handle<StyleBlock>>,
     pub(super) animation_keyframes: FxHashMap<Arc<str>, AnimationKeyframes>,
     pub(super) css_selectors_to_blocks: Vec<(CssSelector, AssetId<StyleBlock>)>,
+    // >>> SUPERUI-FORK-PATCH: flair-style-rule-index  (docs/fork-patches.md#flair-style-rule-index)
     /// Built from `css_selectors_to_blocks`, which does not change afterwards.
     pub(super) rule_index: RuleIndex,
+    // <<< SUPERUI-FORK-PATCH: flair-style-rule-index
 }
 
 impl StyleSheet {
@@ -145,7 +151,9 @@ impl StyleSheet {
             block_handles: Vec::new(),
             animation_keyframes: FxHashMap::with_hasher(FxBuildHasher),
             css_selectors_to_blocks: Vec::new(),
+            // >>> SUPERUI-FORK-PATCH: flair-style-rule-index  (docs/fork-patches.md#flair-style-rule-index)
             rule_index: RuleIndex::empty(),
+            // <<< SUPERUI-FORK-PATCH: flair-style-rule-index
         }
     }
 
@@ -159,6 +167,7 @@ impl StyleSheet {
         element: &E,
         media_provider: &M,
     ) -> Vec<AssetId<StyleBlock>> {
+        // >>> SUPERUI-FORK-PATCH: flair-style-rule-index  (docs/fork-patches.md#flair-style-rule-index)
         self.rule_index
             .candidates(element.borrow())
             .into_iter()
@@ -168,6 +177,7 @@ impl StyleSheet {
                     .then_some(*id)
             })
             .collect()
+        // <<< SUPERUI-FORK-PATCH: flair-style-rule-index
     }
 }
 
@@ -329,6 +339,25 @@ mod tests {
         })
     }
 
+    // >>> SUPERUI-FORK-PATCH: flair-style-rule-index  (docs/fork-patches.md#flair-style-rule-index)
+    #[test]
+    fn id_rules_are_candidates_and_a_repeated_class_counts_once() {
+        let selectors = [
+            css_selector!("#hero"),
+            css_selector!(".card"),
+            css_selector!("#villain"),
+            css_selector!(".card#hero"),
+        ];
+        let index = super::RuleIndex::new(selectors.iter());
+        let element = crate::components::StyleData {
+            id: Some("hero".into()),
+            classes: vec!["card".into(), "card".into()],
+            ..Default::default()
+        };
+
+        assert_eq!(index.candidates(&element), vec![0, 1, 3]);
+    }
+
     #[test]
     fn only_rules_that_can_match_are_candidates() {
         let selectors = [
@@ -346,6 +375,7 @@ mod tests {
             vec![0, 2, 3, 4]
         );
     }
+    // <<< SUPERUI-FORK-PATCH: flair-style-rule-index
 
     #[test]
     fn test_style_sheet() {

@@ -102,3 +102,37 @@ fn rules_gained_after_the_first_styling_follow_later_changes() {
     app.update();
     assert_eq!(background(&mut app, second), white);
 }
+
+/// Equal specificity: the later rule wins, whether or not either names a class.
+const ORDER_CSS: &str = r#"
+.early       { background-color: red; }
+:first-child { background-color: green; }
+.late        { background-color: blue; }
+"#;
+
+#[test]
+fn source_order_decides_between_rules_with_and_without_a_class() {
+    put_css("order.css", ORDER_CSS);
+    let mut app = test_app();
+    let handle = app
+        .world()
+        .resource::<AssetServer>()
+        .clone()
+        .load_style_sheet("order.css");
+    let root = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            html_type_name("ul"),
+            Styled::new(handle.clone()),
+        ))
+        .id();
+    let only = item(&mut app);
+    app.world_mut().entity_mut(root).add_children(&[only]);
+    load_until_ready(&mut app, &handle);
+
+    set_classes(&mut app, only, "early");
+    assert_eq!(background(&mut app, only), css::GREEN.to_u8_array());
+    set_classes(&mut app, only, "late");
+    assert_eq!(background(&mut app, only), css::BLUE.to_u8_array());
+}
