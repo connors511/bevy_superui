@@ -89,3 +89,63 @@ fn textarea_with_initial_content_stays_empty_after_clearing() {
     let val = app.world().get::<EditableText>(ta).unwrap().value().to_string();
     assert_eq!(val, "", "clearing must not refill from text_content");
 }
+
+/// A JS `input` listener on a textarea reads the typed text from `.value`, as it
+/// does on an `<input>`: the host pushes the live value into the shadow first.
+#[test]
+fn typing_into_a_textarea_is_visible_to_its_input_listener() {
+    use bevy::input::keyboard::{Key, KeyCode, KeyboardInput};
+    use bevy::input::ButtonState;
+    use bevy::input_focus::{FocusCause, InputFocus};
+    use superui_bridge::{drain_dom_events_system, PendingDomEvents};
+
+    let dom = Rc::new(RefCell::new(superui_html::parse_document(
+        "<textarea id='t'></textarea>",
+    )));
+    let mut app = test_app();
+    let _root = mount(&mut app, dom.clone());
+    app.init_resource::<PendingDomEvents>();
+    app.add_systems(
+        Update,
+        (
+            superui_bridge::editable_input_events_system,
+            superui_bridge::keyboard_events_system,
+            drain_dom_events_system,
+        )
+            .chain()
+            .before(superui_bridge::reconcile_system),
+    );
+    app.world_mut().non_send_mut::<UiRuntime>().run_script(
+        "globalThis.seen = ''; \
+         document.getElementById('t').addEventListener('input', function(e){ globalThis.seen = e.target.value; });",
+    );
+    app.update();
+
+    let node = dom.borrow().get_element_by_id("t").unwrap();
+    let textarea = entity_for(&mut app, node);
+    app.world_mut()
+        .resource_mut::<InputFocus>()
+        .set(textarea, FocusCause::Pressed);
+    app.update();
+    for ch in ["h", "i"] {
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::KeyH,
+            logical_key: Key::Character(ch.into()),
+            state: ButtonState::Pressed,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+            text: Some(ch.into()),
+        });
+        app.update();
+    }
+    app.update();
+
+    app.world_mut().non_send_mut::<UiRuntime>().run_script(
+        "document.getElementById('t').setAttribute('data-seen', globalThis.seen);",
+    );
+    assert_eq!(
+        dom.borrow().get_attribute(node, "data-seen"),
+        Some("hi"),
+        "the listener reads the typed text"
+    );
+}

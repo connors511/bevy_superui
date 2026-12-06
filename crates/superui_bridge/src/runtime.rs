@@ -227,8 +227,8 @@ impl UiRuntime {
         self.pump();
     }
 
-    /// Push host-owned live IDL state (a text field's `value`, a checkbox's
-    /// `checked`) from the render mirror into the JS shadow.
+    /// Push host-owned live IDL state (a text field's or textarea's `value`, a
+    /// checkbox's `checked`) from the render mirror into the JS shadow.
     ///
     /// Keyboard and pointer input mutate the mirror, not the shadow, so author
     /// listeners would read stale `input.value`/`checked` unless the shadow is
@@ -243,7 +243,7 @@ impl UiRuntime {
                 for &c in d.children(n) {
                     stack.push(c);
                 }
-                if d.tag(n) == Some("input") {
+                if matches!(d.tag(n), Some("input" | "textarea")) {
                     if let Some(js) = self.applier.js(n) {
                         entries.push((js, d.value(n), d.checked(n)));
                     }
